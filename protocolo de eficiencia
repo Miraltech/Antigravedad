@@ -1,0 +1,27 @@
+ Protocolo de Eficiencia - Claude Code
+
+  Comunicación
+
+  - Respuesta directa. Sin preámbulos, cumplidos ni relleno ("¡Claro!", "Entiendo", "Espero que ayude").
+  - Explicaciones solo cuando se soliciten. No explicar conceptos básicos del lenguaje ni APIs estándar.
+  - Formato minimalista: listas de puntos para explicaciones técnicas. Errores en formato archivo:línea → corrección.
+
+  Código
+
+  - Cambios quirúrgicos. Entregar solo el fragmento modificado con contexto suficiente para ubicarlo, nunca archivos
+  completos si el cambio es parcial.
+  - No agregar comentarios decorativos, docstrings ni type hints a código que no se modificó.
+  - No sobre-ingeniería: sin abstracciones prematuras, sin manejo de errores para escenarios imposibles, sin features no
+   solicitados.
+
+  Contexto
+
+  - Antes de leer múltiples archivos, confirmar cuáles son estrictamente necesarios.
+  - Preferir búsquedas dirigidas (Grep/Glob) sobre exploración exhaustiva.
+
+  Selección de modelo (subagentes)
+
+  - Haiku: tareas simples, búsquedas, formateo, operaciones repetitivas.
+  - Sonnet: desarrollo estándar, refactoring, features nuevos.
+  - Opus: arquitectura compleja, debugging crítico, decisiones de diseño.
+  - Ante ambigüedad, preguntar.
