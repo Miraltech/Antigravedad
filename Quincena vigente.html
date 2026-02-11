@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Visor de Archivos CSV/TSV</title>
+  
+  <!-- React y ReactDOM desde CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel para transpilar JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Papaparse para CSV -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+    
+    // Iconos SVG inline para reemplazar lucide-react
+    const Upload = () => (
+      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+      </svg>
+    );
+    
+    const Eye = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+      </svg>
+    );
+    
+    const EyeOff = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+      </svg>
+    );
+    
+    const Download = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+      </svg>
+    );
+    
+    const FileText = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+      </svg>
+    );
+    
+    const ArrowUpDown = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+      </svg>
+    );
+    
+    const ArrowUp = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 10l7-7m0 0l7 7m-7-7v18" />
+      </svg>
+    );
+    
+    const ArrowDown = ({ className }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+      </svg>
+    );
+
+    function CSVTSVViewer() {
+      const [data, setData] = useState([]);
+      const [headers, setHeaders] = useState([]);
+      const [hiddenColumns, setHiddenColumns] = useState(new Set());
+      const [fileName, setFileName] = useState('');
+      const [sortOrder, setSortOrder] = useState(null);
+
+      const formatCurrency = (value) => {
+        if (value === null || value === undefined || value === '' || value === '-') {
+          return '$0.00';
+        }
+        
+        let numStr = String(value).trim();
+        numStr = numStr.replace(/,/g, '');
+        const num = parseFloat(numStr);
+        
+        if (isNaN(num)) {
+          return '$0.00';
+        }
+        
+        const formatted = num.toLocaleString('es-MX', { 
+          minimumFractionDigits: 2, 
+          maximumFractionDigits: 2 
+        });
+        
+        return `$${formatted}`;
+      };
+
+      const formatDate = (value) => {
+        if (!value || value === '' || value === '-' || value === '0' || value === 0) return '-';
+        
+        const date = new Date(value);
+        if (isNaN(date.getTime())) return value;
+        
+        const day = String(date.getDate()).padStart(2, '0');
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const year = date.getFullYear();
+        
+        return `${day}/${month}/${year}`;
+      };
+
+      const isMoneyColumn = (header) => {
+        const moneyColumns = [
+          'Principal pagado',
+          'Interés pagado',
+          'IVA pagado',
+          'Atraso pagado',
+          'Monto reembolsado',
+          'Importe previsto a pagar',
+          'Monto pagado',
+          'Importe total adeudado',
+          'Restante'
+        ];
+        return moneyColumns.includes(header);
+      };
+
+      const handleFileUpload = (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        setFileName(file.name);
+        const fileExtension = file.name.split('.').pop().toLowerCase();
+        const delimiter = fileExtension === 'tsv' ? '\t' : ',';
+
+        Papa.parse(file, {
+          header: true,
+          delimiter: delimiter,
+          skipEmptyLines: true,
+          complete: (results) => {
+            if (results.data.length > 0) {
+              const cleanHeaders = results.meta.fields.map(h => h.trim());
+              const allowedColumns = [
+                'Date', 'Loan type', 'Merchant name', 'Installments paid', 
+                'Principal amount', 'Fee payment', 'Tax payment', 'Late fee', 
+                'Amount refunded', 'Scheduled amount due', 'Amount paid', 
+                'Amount due total', 'Remaining', 'Settled at shifted'
+              ];
+              const filteredHeaders = cleanHeaders.filter(h => allowedColumns.includes(h));
+              
+              const columnNameMap = {
+                'Date': 'Fecha de Pago',
+                'Loan type': 'Tipo de movimiento',
+                'Merchant name': 'Comercio',
+                'Installments paid': 'Quincenas pagadas',
+                'Principal amount': 'Principal pagado',
+                'Fee payment': 'Interés pagado',
+                'Tax payment': 'IVA pagado',
+                'Late fee': 'Atraso pagado',
+                'Amount refunded': 'Monto reembolsado',
+                'Scheduled amount due': 'Importe previsto a pagar',
+                'Amount paid': 'Monto pagado',
+                'Amount due total': 'Importe total adeudado',
+                'Remaining': 'Restante',
+                'Settled at shifted': 'Pago establecido en'
+              };
+              
+              const processedData = results.data.map(row => {
+                const newRow = {};
+                
+                let finalMerchant = null;
+                let finalLoanType = null;
+                
+                if (row['Loan type']) {
+                  const loanType = String(row['Loan type']).trim();
+                  
+                  if (loanType.includes('Financed Everywhere Transaction')) {
+                    let merchantName = null;
+                    
+                    if (loanType.includes(':')) {
+                      const parts = loanType.split(':');
+                      if (parts.length > 1) {
+                        merchantName = parts.slice(1).join(':').trim();
+                      }
+                    } else if (loanType.includes(' - ')) {
+                      const parts = loanType.split(' - ');
+                      if (parts.length > 1) {
+                        merchantName = parts.slice(1).join(' - ').trim();
+                      }
+                    }
+                    
+                    if (merchantName) {
+                      finalMerchant = merchantName.toUpperCase();
+                    }
+                    
+                    finalLoanType = 'FINANCED EVERYWHERE TRANSACTION';
+                  } else {
+                    finalLoanType = loanType.toUpperCase();
+                  }
+                }
+                
+                if (!finalMerchant && row['Merchant name']) {
+                  const merchantValue = String(row['Merchant name']).trim();
+                  if (merchantValue && merchantValue !== '-' && merchantValue !== '') {
+                    finalMerchant = merchantValue.toUpperCase();
+                  }
+                }
+                
+                if (!finalMerchant) {
+                  finalMerchant = '-';
+                }
+                
+                Object.keys(row).forEach(key => {
+                  const newKey = columnNameMap[key] || key;
+                  
+                  if (key === 'Loan type') {
+                    newRow[newKey] = finalLoanType || String(row[key]).toUpperCase();
+                  } else if (key === 'Merchant name') {
+                    newRow[newKey] = finalMerchant;
+                  } else {
+                    newRow[newKey] = row[key];
+                  }
+                });
+                
+                return newRow;
+              });
+              
+              const renamedHeaders = filteredHeaders.map(h => columnNameMap[h] || h);
+              
+              setHeaders(renamedHeaders);
+              setData(processedData);
+              setHiddenColumns(new Set());
+              setSortOrder(null);
+            }
+          },
+          error: (error) => {
+            alert('Error al leer el archivo: ' + error.message);
+          }
+        });
+      };
+
+      const toggleColumn = (header) => {
+        setHiddenColumns(prev => {
+          const newSet = new Set(prev);
+          if (newSet.has(header)) {
+            newSet.delete(header);
+          } else {
+            newSet.add(header);
+          }
+          return newSet;
+        });
+      };
+
+      const toggleDateSort = () => {
+        if (sortOrder === null) {
+          setSortOrder('asc');
+        } else if (sortOrder === 'asc') {
+          setSortOrder('desc');
+        } else {
+          setSortOrder(null);
+        }
+      };
+
+      const getSortedData = () => {
+        if (sortOrder === null) return data;
+
+        return [...data].sort((a, b) => {
+          const dateA = new Date(a['Fecha de Pago']);
+          const dateB = new Date(b['Fecha de Pago']);
+          
+          if (sortOrder === 'asc') {
+            return dateA - dateB;
+          } else {
+            return dateB - dateA;
+          }
+        });
+      };
+
+      const displayData = getSortedData();
+      const visibleHeaders = headers.filter(h => !hiddenColumns.has(h));
+
+      const exportToCSV = () => {
+        const csvContent = [
+          visibleHeaders.join(','),
+          ...displayData.map(row => 
+            visibleHeaders.map(header => {
+              const value = row[header];
+              if (value === null || value === undefined) return '';
+              const stringValue = String(value);
+              return stringValue.includes(',') ? `"${stringValue}"` : stringValue;
+            }).join(',')
+          )
+        ].join('\n');
+
+        const blob = new Blob([csvContent], { type: 'text/csv;charset-utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `filtered_${fileName}`;
+        link.click();
+      };
+
+      const exportToPDF = () => {
+        const totalMontoPagado = displayData.reduce((sum, row) => {
+          const value = row['Monto pagado'];
+          let numStr = String(value || '0').trim().replace(/,/g, '');
+          return sum + (parseFloat(numStr) || 0);
+        }, 0);
+
+        const totalImporteAdeudado = displayData.reduce((sum, row) => {
+          const value = row['Importe total adeudado'];
+          let numStr = String(value || '0').trim().replace(/,/g, '');
+          return sum + (parseFloat(numStr) || 0);
+        }, 0);
+
+        const totalRestante = displayData.reduce((sum, row) => {
+          const value = row['Restante'];
+          let numStr = String(value || '0').trim().replace(/,/g, '');
+          return sum + (parseFloat(numStr) || 0);
+        }, 0);
+
+        const tableRows = displayData.map(row => `
+          <tr>
+            ${visibleHeaders.map(header => {
+              const value = row[header];
+              let displayValue;
+              if (header === 'Fecha de Pago') {
+                displayValue = formatDate(value);
+              } else if (isMoneyColumn(header)) {
+                displayValue = formatCurrency(value);
+              } else if (header === 'Pago establecido en') {
+                if (value && value !== '' && value !== '-' && value !== '0' && value !== 0) {
+                  const dateValue = formatDate(value);
+                  displayValue = (dateValue !== '-' && dateValue !== value) ? dateValue : String(value);
+                } else {
+                  displayValue = '-';
+                }
+              } else {
+                displayValue = (value !== null && value !== undefined && value !== '') ? String(value) : '-';
+              }
+              return `<td>${displayValue}</td>`;
+            }).join('')}
+          </tr>
+        `).join('');
+
+        const htmlContent = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reporte de Movimientos - ${fileName}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 30px; background: white; }
+    .print-notice {
+      position: fixed; top: 0; left: 0; right: 0;
+      background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+      color: white; padding: 15px; text-align: center;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1); z-index: 1000;
+    }
+    .print-notice h3 { font-size: 16px; margin-bottom: 5px; }
+    .print-notice p { font-size: 13px; opacity: 0.95; }
+    .print-notice kbd {
+      background: rgba(255,255,255,0.2); padding: 3px 8px;
+      border-radius: 4px; font-family: monospace; margin: 0 2px;
+    }
+    .content { margin-top: 80px; }
+    .header { text-align: center; margin-bottom: 30px; border-bottom: 3px solid #2563eb; padding-bottom: 20px; }
+    .header h1 { color: #1e40af; font-size: 28px; margin-bottom: 8px; }
+    .header p { color: #6b7280; font-size: 14px; }
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 30px; }
+    .summary-card { border: 2px solid #e5e7eb; border-radius: 10px; padding: 20px; text-align: center; }
+    .summary-card.blue { background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-color: #3b82f6; }
+    .summary-card.green { background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%); border-color: #10b981; }
+    .summary-card.red { background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%); border-color: #ef4444; }
+    .summary-card h3 { font-size: 12px; font-weight: 600; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .summary-card.blue h3 { color: #1e40af; }
+    .summary-card.green h3 { color: #065f46; }
+    .summary-card.red h3 { color: #991b1b; }
+    .summary-card p { font-size: 24px; font-weight: bold; }
+    .summary-card.blue p { color: #1e3a8a; }
+    .summary-card.green p { color: #064e3b; }
+    .summary-card.red p { color: #7f1d1d; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    thead { background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); color: white; }
+    th { padding: 12px 8px; text-align: left; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    td { padding: 10px 8px; border-bottom: 1px solid #e5e7eb; font-size: 11px; color: #374151; }
+    tbody tr:nth-child(even) { background-color: #f9fafb; }
+    tfoot { background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-top: 3px solid #3b82f6; }
+    tfoot td { padding: 12px 8px; font-weight: bold; font-size: 12px; color: #1e40af; }
+    .footer { text-align: center; margin-top: 30px; padding-top: 20px; border-top: 2px solid #e5e7eb; color: #6b7280; font-size: 11px; }
+    @media print {
+      .print-notice { display: none; }
+      .content { margin-top: 0; }
+      body { padding: 15px; }
+      .summary { break-inside: avoid; }
+      table { page-break-inside: auto; }
+      tr { page-break-inside: avoid; page-break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-notice">
+    <h3>Instrucciones para guardar como PDF</h3>
+    <p>Presiona <kbd>Ctrl</kbd> + <kbd>P</kbd> (Windows/Linux) o <kbd>Cmd</kbd> + <kbd>P</kbd> (Mac) y selecciona "Guardar como PDF"</p>
+  </div>
+  
+  <div class="content">
+    <div class="header">
+      <h1>Reporte de Movimientos</h1>
+      <p>${fileName} | Generado el ${new Date().toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
+    </div>
+    
+    <div class="summary">
+      <div class="summary-card blue">
+        <h3>Monto Pagado Total</h3>
+        <p>${formatCurrency(totalMontoPagado)}</p>
+      </div>
+      <div class="summary-card green">
+        <h3>Importe Total Adeudado</h3>
+        <p>${formatCurrency(totalImporteAdeudado)}</p>
+      </div>
+      <div class="summary-card red">
+        <h3>Restante Total</h3>
+        <p>${formatCurrency(totalRestante)}</p>
+      </div>
+    </div>
+    
+    <table>
+      <thead>
+        <tr>${visibleHeaders.map(h => `<th>${h}</th>`).join('')}</tr>
+      </thead>
+      <tbody>${tableRows}</tbody>
+      <tfoot>
+        <tr>
+          ${visibleHeaders.map((header, idx) => {
+            if (header === 'Monto pagado') return `<td>${formatCurrency(totalMontoPagado)}</td>`;
+            if (header === 'Importe total adeudado') return `<td>${formatCurrency(totalImporteAdeudado)}</td>`;
+            if (header === 'Restante') return `<td>${formatCurrency(totalRestante)}</td>`;
+            return `<td>${idx === 0 ? 'TOTAL' : ''}</td>`;
+          }).join('')}
+        </tr>
+      </tfoot>
+    </table>
+    
+    <div class="footer">
+      <p>Documento generado automáticamente | ${displayData.length} registros procesados</p>
+    </div>
+  </div>
+</body>
+</html>`;
+
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `reporte_${fileName.replace('.csv', '')}.html`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+      };
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-6">
+          <div className="max-w-7xl mx-auto">
+            <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
+              <h1 className="text-3xl font-bold text-gray-800 mb-2">Visor de Archivos CSV/TSV</h1>
+              <p className="text-sm text-gray-600 mb-6">Todas las cantidades se muestran en pesos mexicanos (MXN)</p>
+              
+              <div className="mb-6">
+                <label className="flex items-center justify-center w-full px-4 py-6 bg-blue-50 border-2 border-blue-300 border-dashed rounded-lg cursor-pointer hover:bg-blue-100 transition">
+                  <Upload />
+                  <span className="text-blue-600 font-medium ml-2">Seleccionar archivo CSV o TSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,.tsv"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+                {fileName && (
+                  <p className="mt-2 text-sm text-gray-600">Archivo cargado: <span className="font-semibold">{fileName}</span></p>
+                )}
+              </div>
+
+              {headers.length > 0 && (
+                <>
+                  <div className="mb-6">
+                    <h2 className="text-lg font-semibold text-gray-700 mb-3">Control de Columnas</h2>
+                    <div className="flex flex-wrap gap-2">
+                      {headers.map(header => (
+                        <button
+                          key={header}
+                          onClick={() => toggleColumn(header)}
+                          className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition ${
+                            hiddenColumns.has(header)
+                              ? 'bg-gray-200 text-gray-500'
+                              : 'bg-blue-500 text-white hover:bg-blue-600'
+                          }`}
+                        >
+                          {hiddenColumns.has(header) ? <EyeOff className="w-4 h-4 mr-1" /> : <Eye className="w-4 h-4 mr-1" />}
+                          {header}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mb-4 flex justify-between items-center">
+                    <p className="text-sm text-gray-600">
+                      Mostrando {displayData.length} registros con {visibleHeaders.length} de {headers.length} columnas
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={exportToPDF}
+                        className="flex items-center px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition"
+                      >
+                        <FileText className="w-4 h-4 mr-2" />
+                        Exportar PDF
+                      </button>
+                      <button
+                        onClick={exportToCSV}
+                        className="flex items-center px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition"
+                      >
+                        <Download className="w-4 h-4 mr-2" />
+                        Exportar CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="bg-gradient-to-br from-blue-50 to-blue-100 border border-blue-200 rounded-xl p-6 shadow-sm">
+                      <h3 className="text-sm font-medium text-blue-700 mb-2">Monto Pagado Total</h3>
+                      <p className="text-3xl font-bold text-blue-900">
+                        {(() => {
+                          const total = displayData.reduce((sum, row) => {
+                            const value = row['Monto pagado'];
+                            let numStr = String(value || '0').trim().replace(/,/g, '');
+                            const num = parseFloat(numStr) || 0;
+                            return sum + num;
+                          }, 0);
+                          return formatCurrency(total);
+                        })()}
+                      </p>
+                    </div>
+
+                    <div className="bg-gradient-to-br from-green-50 to-green-100 border border-green-200 rounded-xl p-6 shadow-sm">
+                      <h3 className="text-sm font-medium text-green-700 mb-2">Importe Total Adeudado</h3>
+                      <p className="text-3xl font-bold text-green-900">
+                        {(() => {
+                          const total = displayData.reduce((sum, row) => {
+                            const value = row['Importe total adeudado'];
+                            let numStr = String(value || '0').trim().replace(/,/g, '');
+                            const num = parseFloat(numStr) || 0;
+                            return sum + num;
+                          }, 0);
+                          return formatCurrency(total);
+                        })()}
+                      </p>
+                    </div>
+
+                    <div className="bg-gradient-to-br from-red-50 to-red-100 border border-red-200 rounded-xl p-6 shadow-sm">
+                      <h3 className="text-sm font-medium text-red-700 mb-2">Restante Total</h3>
+                      <p className="text-3xl font-bold text-red-900">
+                        {(() => {
+                          const total = displayData.reduce((sum, row) => {
+                            const value = row['Restante'];
+                            let numStr = String(value || '0').trim().replace(/,/g, '');
+                            const num = parseFloat(numStr) || 0;
+                            return sum + num;
+                          }, 0);
+                          return formatCurrency(total);
+                        })()}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border rounded-lg">
+                    <table className="min-w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          {visibleHeaders.map(header => (
+                            <th
+                              key={header}
+                              className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider"
+                            >
+                              {header === 'Fecha de Pago' ? (
+                                <button
+                                  onClick={toggleDateSort}
+                                  className="flex items-center gap-1 hover:text-blue-600 transition"
+                                >
+                                  {header}
+                                  {sortOrder === null && <ArrowUpDown className="w-4 h-4" />}
+                                  {sortOrder === 'asc' && <ArrowUp className="w-4 h-4 text-blue-600" />}
+                                  {sortOrder === 'desc' && <ArrowDown className="w-4 h-4 text-blue-600" />}
+                                </button>
+                              ) : (
+                                header
+                              )}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {displayData.map((row, idx) => (
+                          <tr key={idx} className="hover:bg-gray-50">
+                            {visibleHeaders.map(header => {
+                              const value = row[header];
+                              let displayValue;
+                              
+                              if (header === 'Fecha de Pago') {
+                                displayValue = formatDate(value);
+                              } else if (header === 'Pago establecido en') {
+                                if (value && value !== '' && value !== '-' && value !== '0' && value !== 0) {
+                                  const dateValue = formatDate(value);
+                                  displayValue = (dateValue !== '-' && dateValue !== value) ? dateValue : String(value);
+                                } else {
+                                  displayValue = '-';
+                                }
+                              } else if (isMoneyColumn(header)) {
+                                displayValue = formatCurrency(value);
+                              } else {
+                                displayValue = (value !== null && value !== undefined && value !== '') 
+                                  ? String(value) 
+                                  : '-';
+                              }
+                              
+                              return (
+                                <td key={header} className="px-4 py-3 text-sm text-gray-900 whitespace-nowrap">
+                                  {displayValue}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-blue-50 border-t-2 border-blue-300">
+                        <tr>
+                          {visibleHeaders.map((header, idx) => {
+                            const columnsToTotal = ['Monto pagado', 'Importe total adeudado', 'Restante'];
+                            if (columnsToTotal.includes(header)) {
+                              const total = displayData.reduce((sum, row) => {
+                                const value = row[header];
+                                let numStr = String(value || '0').trim().replace(/,/g, '');
+                                const num = parseFloat(numStr) || 0;
+                                return sum + num;
+                              }, 0);
+                              return (
+                                <td key={header} className="px-4 py-3 text-sm font-bold text-blue-900 whitespace-nowrap">
+                                  {formatCurrency(total)}
+                                </td>
+                              );
+                            }
+                            return (
+                              <td key={header} className="px-4 py-3 text-sm font-bold text-gray-700 whitespace-nowrap">
+                                {idx === 0 ? 'TOTAL' : ''}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {headers.length === 0 && (
+                <div className="text-center py-12 text-gray-500">
+                  <Upload />
+                  <p className="mt-4">Carga un archivo CSV o TSV para comenzar</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.render(<CSVTSVViewer />, document.getElementById('root'));
+  </script>
+</body>
+</html>
